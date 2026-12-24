@@ -1,0 +1,29 @@
+# __APP_NAME__ Native Launcher
+
+Native Windows launcher for the local __APP_NAME__ web app.
+
+## What it does
+- Starts the bundled local server (`server.cjs`) on `http://localhost:__DEFAULT_PORT__` (default)
+- Waits for `__HEALTH_PATH__` to respond
+- Opens the app in Edge/Chrome app mode with a per-app browser profile
+- Sits in the system tray (Open / Exit)
+- Shuts down the server when the app window closes or Exit is chosen
+
+## Build
+From the repo root:
+
+```powershell
+npm run build
+node native/build.mjs
+```
+
+Outputs in `native/`:
+- `server.cjs` (bundled production server)
+- `icon.png`, `__SLUG__.ico`
+- `__EXE__.exe`
+
+## Notes
+- Requires Node.js installed (`node.exe` in PATH) to run the server.
+- The launcher expects `dist/` next to the executable (or in the parent folder when running from `native/`).
+- Default port is `__DEFAULT_PORT__`. Override with `__PORT_ENV__` or `PORT` env var.
+- Runtime project data is stored in the app's normal working-directory location.

@@ -1,0 +1,137 @@
+import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const nativeDir = path.dirname(fileURLToPath(import.meta.url));
+const root = path.dirname(nativeDir);
+
+await build({
+  entryPoints: [path.join(root, '__SERVER_ENTRY__')],
+  outfile: path.join(nativeDir, 'server.cjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node22',
+  minify: true,
+  legalComments: 'none',
+  external: ['better-sqlite3'],
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    'import.meta.url': '__importMetaUrl',
+  },
+  banner: {
+    js: "const __importMetaUrl = require('url').pathToFileURL(__filename).href;",
+  },
+  plugins: [
+    {
+      name: 'stub-vite',
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /^vite$/ }, () => ({ path: 'vite', namespace: 'stub-vite' }));
+        buildApi.onLoad({ filter: /.*/, namespace: 'stub-vite' }, () => ({
+          contents: 'export function createServer() { throw new Error("Vite is unavailable in the native build."); }',
+          loader: 'js',
+        }));
+      },
+    },
+  ],
+  logLevel: 'warning',
+});
+
+const distDir = path.join(root, 'dist');
+const indexPath = path.join(distDir, 'index.html');
+if (fs.existsSync(indexPath)) {
+  const faviconPath = path.join(distDir, 'favicon.svg');
+  fs.copyFileSync(path.join(nativeDir, 'icon.svg'), faviconPath);
+
+  const faviconLink = '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />';
+  let html = fs.readFileSync(indexPath, 'utf8');
+  if (!/<link[^>]+rel=["']icon["'][^>]*>/i.test(html)) {
+    html = html.replace('</head>', `    ${faviconLink}\n  </head>`);
+    fs.writeFileSync(indexPath, html);
+  }
+}
+
+const nativeDist = path.join(nativeDir, 'dist');
+let linkStat = null;
+try {
+  linkStat = fs.lstatSync(nativeDist);
+} catch {
+  linkStat = null;
+}
+if (linkStat && linkStat.isSymbolicLink()) {
+  fs.unlinkSync(nativeDist);
+} else if (linkStat && linkStat.isDirectory()) {
+  console.warn('native/dist is a real directory; leaving it as-is (preferred: remove it so build.mjs can create the junction)');
+}
+if (!fs.existsSync(nativeDist)) {
+  try {
+    fs.symlinkSync(path.join('..', 'dist'), nativeDist, 'junction');
+    console.log('linked native/dist -> ../dist');
+  } catch (err) {
+    console.warn(`warning: could not link native/dist -> ../dist (${err.message}); server must resolve dist from the launch working directory`);
+  }
+}
+
+const edge = path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+const chrome = path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe');
+const configuredBrowser = '__BROWSER_EXE__';
+const browser = configuredBrowser && fs.existsSync(configuredBrowser) ? configuredBrowser : (fs.existsSync(edge) ? edge : chrome);
+if (!browser || !fs.existsSync(browser)) {
+  console.error('Build blocked: no Edge/Chrome browser found. Install one or set paths.browser in natify.config.json.');
+  process.exit(1);
+}
+const png = path.join(nativeDir, 'icon.png');
+const page = path.join(nativeDir, 'render-icon.html');
+execFileSync(browser, [
+  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+  `--user-data-dir=${path.join(nativeDir, '.icon-profile')}`,
+  '--default-background-color=00000000',
+  '--window-size=1024,1024',
+  `--screenshot=${png}`,
+  pathToFileURL(page).href,
+], { stdio: 'inherit' });
+
+const icon = path.join(nativeDir, '__SLUG__.ico');
+const configuredPowerShell = '__POWERSHELL_EXE__';
+const powershell = configuredPowerShell && fs.existsSync(configuredPowerShell) ? configuredPowerShell : 'powershell.exe';
+execFileSync(powershell, [
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(nativeDir, 'make-icon.ps1'),
+  '-SourcePath', png,
+  '-OutPath', icon,
+], { stdio: 'inherit' });
+
+const exePath = path.join(nativeDir, '__EXE__.exe');
+if (process.platform === 'win32' && fs.existsSync(exePath)) {
+  let running = false;
+  try {
+    const out = execFileSync('tasklist', ['/FO', 'CSV', '/NH'], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    running = out.toLowerCase().includes(path.basename(exePath).toLowerCase());
+  } catch {
+    running = false;
+  }
+  if (running) {
+    console.error(`Build blocked: ${path.basename(exePath)} is still running and the file is locked. Close the app (or run it with --shutdown), then retry.`);
+    process.exit(1);
+  }
+}
+
+const configuredCsc = '__CSC_EXE__';
+const csc = configuredCsc && fs.existsSync(configuredCsc)
+  ? configuredCsc
+  : path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+if (!fs.existsSync(csc)) {
+  console.error('Build blocked: csc.exe not found. Run Natify install.py or install the .NET Framework Developer Pack.');
+  process.exit(1);
+}
+execFileSync(csc, [
+  '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu',
+  `/out:${path.join(nativeDir, '__EXE__.exe')}`,
+  `/win32icon:${icon}`,
+  `/resource:${icon},__ICON_RESOURCE__`,
+  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Net.Http.dll',
+  path.join(nativeDir, 'Launcher.cs'),
+], { stdio: 'inherit' });
+
+console.log('__EXE__.exe built');
