@@ -130,7 +130,7 @@ execFileSync(csc, [
   `/out:${path.join(nativeDir, '__EXE__.exe')}`,
   `/win32icon:${icon}`,
   `/resource:${icon},__ICON_RESOURCE__`,
-  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Net.Http.dll',
+  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Net.Http.dll', '/r:System.Management.dll',
   path.join(nativeDir, 'Launcher.cs'),
 ], { stdio: 'inherit' });
 

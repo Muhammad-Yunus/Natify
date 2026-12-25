@@ -24,6 +24,7 @@ Node/Vite app into something that feels like a native desktop program:
 
 - **One command** — point it at a repo, confirm the detected values, done.
 - **No Electron** — uses your installed Edge/Chrome in app mode, so bundles stay small.
+- **Matched title bar** — on Edge, the window frame color is tinted from `<meta name="theme-color">`, a CSS theme variable (`--accent`/`--primary`/`--brand`/`--theme`, or `--color-*` shade 600/500 in `src/**/*.css`), or `--accent` at generate time via a generated theme extension (Chrome `--app` ignores themes).
 - **Tray-native** — single instance, dedicated browser profile, clean server shutdown on exit.
 - **Safe by design** — validates the target repo and stops with an explicit missing-items list instead of guessing.
 
@@ -35,6 +36,7 @@ Node/Vite app into something that feels like a native desktop program:
 | Bundled server | `build.mjs` bundles the server entry into `native/server.cjs` via esbuild |
 | Icon pipeline | `render-icon.html` → headless browser screenshot → PNG → multi-size `.ico` |
 | Single-instance | Named mutex per app prevents accidental duplicate launches |
+| Matched window color | Edge `--app` frame tinted from `meta[name="theme-color"]`, CSS theme variable in `src/**/*.css` (fallback), or `--accent` via a generated theme extension (`native/theme/manifest.json`, loaded with `--load-extension`) |
 | Isolated profile | Per-app Edge/Chrome user-data dir, separate from the user's browser |
 | Health-gated launch | Server starts, health endpoint is polled, then the window opens |
 | Tray controls | Open / Exit menu, auto-shutdown when the app window closes |
@@ -135,6 +137,7 @@ Output: `native\<App>Studio.exe`.
 | `--health` | detected / `/api/health` | Health check path |
 | `--server-entry` | `server.ts` | Server entry file |
 | `--exe` | `<Slug>Studio` | EXE base name (without `.exe`) |
+| `--accent` | auto-detected | Title bar color override (`#RRGGBB`); default reads `<meta name="theme-color">`, then CSS theme variables, at generate time |
 | `--yes` | — | Skip confirmation prompt |
 
 The generated launcher accepts `--shutdown` to close a running instance.
@@ -172,6 +175,7 @@ Natify/
 │   ├── icon.png               # build output (gitignored)
 │   ├── <Slug>.ico             # build output (gitignored)
 │   ├── <Exe>.exe              # build output (gitignored)
+│   ├── theme/manifest.json    # generated Edge theme extension (only when a color is detected)
 │   └── <Slug>-profile/        # runtime browser profile (gitignored)
 ├── dist/                      # app frontend build
 └── .gitignore                 # generated outputs appended
@@ -201,8 +205,9 @@ flowchart LR
         I --> J[Start node server.cjs]
         J --> K[Poll health endpoint]
         K --> L[Open Edge/Chrome --app mode]
-        L --> M[Tray icon: Open / Exit]
-        M --> N[Shutdown server on window close]
+        L --> L2[Edge: --load-extension native/theme if color set]
+        L2 --> M[Tray icon: Open / Exit]
+        M --> N[Shutdown server when browser process exits]
     end
 ```
 
@@ -214,15 +219,16 @@ flowchart LR
 2. **Build** — `build.mjs` bundles the server with esbuild, generates the icon, and compiles
    `Launcher.cs` into a typecheck-free `.NET` executable with an embedded icon resource.
 3. **Run** — the EXE takes a per-app mutex, starts `server.cjs`, waits for the health path,
-   then opens an app-mode browser window bound to a dedicated profile. A tray icon provides
-   Open / Exit; closing the window terminates the server.
+   then opens an app-mode browser window bound to a dedicated profile (with the generated
+   theme extension on Edge). A tray icon provides Open / Exit; the launcher tracks the browser
+   process by its `--app=<url>` command line and shuts the server down when it exits.
 
 ## Tech Stack
 
 | Layer | Technology |
 | --- | --- |
 | Generator | Python 3.10+ (stdlib only) |
-| Launcher | C# (.NET Framework, WinForms, System.Drawing, System.Net.Http) |
+| Launcher | C# (.NET Framework, WinForms, System.Drawing, System.Net.Http, System.Management) |
 | Server bundle | Node.js, esbuild (`cjs`, target `node22`) |
 | UI runtime | Edge or Chrome `--app` mode |
 | Icon pipeline | HTML/CSS, PowerShell, headless browser screenshot |

@@ -16,14 +16,22 @@ internal static class Launcher
     private static EventWaitHandle exitEvent;
     private static Process server;
     private static NotifyIcon tray;
-    private static bool watchBrowser;
-    private static bool windowSeen;
-    private static DateTime watchStart;
+    private static Process browserProcess;
+    private static bool browserMode;
+    private static bool browserWindowSeen;
+    private static int browserMisses;
+    private static int browserLookupMisses;
+    private static bool windowFallback;
+    private static bool windowFallbackWarned;
+    private static bool windowFallbackSeen;
+    private static int windowFallbackMisses;
+    private static IntPtr trackedWindow;
     private static readonly Queue<string> outputTail = new Queue<string>();
     private static readonly int Port = GetPort();
     private static readonly string Url = "http://localhost:" + Port;
     private const string AppName = "__APP_NAME__";
     private const string WindowTitle = "__WINDOW_TITLE__";
+    private static readonly bool ThemeEnabled = __THEME_ENABLED__;
     private static readonly string ExitEventName = @"Local\__SLUG___Exit_" + GetId();
     private static readonly string MutexName = @"Local\__SLUG___Native_" + GetId();
 
@@ -113,10 +121,11 @@ internal static class Launcher
                 return;
             }
 
-            WatchBrowser();
             Application.EnableVisualStyles();
             SetupTray();
             SetupExitWatcher();
+            OpenBrowser();
+            EnsureBrowserProcess();
             using (Form host = new Form())
             {
                 host.ShowInTaskbar = false;
@@ -147,10 +156,87 @@ internal static class Launcher
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
     [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    private static string logPath;
+    private static string lastLookupError;
+
+    private static void LogLauncher(string text)
+    {
+        lastLookupError = text;
+        try
+        {
+            if (logPath == null)
+            {
+                logPath = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "launcher.log");
+            }
+            File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + text + Environment.NewLine);
+        }
+        catch
+        {
+        }
+    }
+
+    private static Process FindBrowserProcess()
+    {
+        try
+        {
+            using (System.Management.ManagementObjectSearcher searcher = new System.Management.ManagementObjectSearcher(
+                "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'msedge.exe' OR Name = 'chrome.exe'"))
+            {
+                foreach (System.Management.ManagementObject item in searcher.Get())
+                {
+                    string commandLine = Convert.ToString(item["CommandLine"]) ?? string.Empty;
+                    if (commandLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        continue;
+                    }
+                    if (commandLine.IndexOf("--app=" + Url, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    int pid = Convert.ToInt32(item["ProcessId"]);
+                    return Process.GetProcessById(pid);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogLauncher("[natify] browser process lookup failed: " + ex.Message);
+        }
+        return null;
+    }
+
+    private static bool EnsureBrowserProcess()
+    {
+        try
+        {
+            if (browserProcess != null && !browserProcess.HasExited)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+        }
+        browserProcess = FindBrowserProcess();
+        return browserProcess != null;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
@@ -194,7 +280,26 @@ internal static class Launcher
 
     private static bool AppWindowExists()
     {
-        bool found = false;
+        if (trackedWindow != IntPtr.Zero)
+        {
+            if (IsWindow(trackedWindow) && IsWindowVisible(trackedWindow))
+            {
+                return true;
+            }
+            trackedWindow = IntPtr.Zero;
+        }
+        int browserPid = 0;
+        try
+        {
+            if (browserProcess != null && !browserProcess.HasExited)
+            {
+                browserPid = browserProcess.Id;
+            }
+        }
+        catch
+        {
+        }
+        IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
         {
             if (IsWindowVisible(hWnd))
@@ -203,38 +308,121 @@ internal static class Launcher
                 GetWindowText(hWnd, title, title.Capacity);
                 StringBuilder cls = new StringBuilder(128);
                 GetClassName(hWnd, cls, cls.Capacity);
+                if (!cls.ToString().StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
                 string t = title.ToString();
                 string tn = NormalizeTitle(t);
-                bool titleMatch = t.IndexOf(WindowTitle, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                  tn.IndexOf(NormalizeTitle(WindowTitle), StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!titleMatch)
+                bool match = t.IndexOf(WindowTitle, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             tn.IndexOf(NormalizeTitle(WindowTitle), StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!match)
                 {
                     foreach (string keyword in TitleKeywords)
                     {
                         if (keyword.Length > 0 && tn.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            titleMatch = true;
+                            match = true;
                             break;
                         }
                     }
                 }
-                if (titleMatch && cls.ToString().StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase))
+                if (!match && browserPid > 0)
                 {
-                    found = true;
+                    uint owner;
+                    GetWindowThreadProcessId(hWnd, out owner);
+                    if ((int)owner == browserPid)
+                    {
+                        match = true;
+                    }
+                }
+                if (match)
+                {
+                    found = hWnd;
                     return false;
                 }
             }
             return true;
         }, IntPtr.Zero);
-        return found;
+        if (found != IntPtr.Zero)
+        {
+            trackedWindow = found;
+            return true;
+        }
+        return false;
     }
 
-    private static void WatchBrowser()
+    private static void NoteWindowTrackingUnavailable()
     {
-        windowSeen = false;
-        watchStart = DateTime.Now;
-        watchBrowser = true;
+        if (windowFallbackWarned)
+        {
+            return;
+        }
+        windowFallbackWarned = true;
+        try
+        {
+            if (tray != null)
+            {
+                tray.BalloonTipTitle = AppName;
+                string detail = string.IsNullOrEmpty(lastLookupError) ? string.Empty : " (" + lastLookupError + ")";
+                tray.BalloonTipText = "Window tracking failed" + detail + "; using window-title fallback. Details: " + (logPath ?? "launcher.log");
+                tray.ShowBalloonTip(4000);
+                tray.Text = AppName + " (window tracking fallback)";
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void BringBrowserToFront()
+    {
+        try
+        {
+            int pid = browserProcess.Id;
+            EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                if (!IsWindowVisible(hWnd))
+                {
+                    return true;
+                }
+                uint owner;
+                GetWindowThreadProcessId(hWnd, out owner);
+                if ((int)owner != pid)
+                {
+                    return true;
+                }
+                StringBuilder title = new StringBuilder(256);
+                GetWindowText(hWnd, title, title.Capacity);
+                if (title.Length > 0)
+                {
+                    ShowWindow(hWnd, 9);
+                    SetForegroundWindow(hWnd);
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch
+        {
+        }
+    }
+
+    private static void OpenBrowserWindow()
+    {
+        if (browserMode && (EnsureBrowserProcess() || (windowFallback && AppWindowExists())))
+        {
+            BringBrowserToFront();
+            return;
+        }
         OpenBrowser();
+        browserMode = true;
+        browserWindowSeen = false;
+        browserMisses = 0;
+        browserLookupMisses = 0;
+        windowFallback = false;
+        windowFallbackSeen = false;
+        windowFallbackMisses = 0;
+        EnsureBrowserProcess();
     }
 
     private static void SetupExitWatcher()
@@ -250,16 +438,51 @@ internal static class Launcher
                 Application.Exit();
                 return;
             }
-            if (watchBrowser)
+            if (browserMode)
             {
-                if (AppWindowExists())
+                if (!windowFallback)
                 {
-                    windowSeen = true;
+                    if (EnsureBrowserProcess())
+                    {
+                        browserWindowSeen = true;
+                        browserMisses = 0;
+                        browserLookupMisses = 0;
+                    }
+                    else if (!browserWindowSeen)
+                    {
+                        browserLookupMisses++;
+                        if (browserLookupMisses >= 10)
+                        {
+                            windowFallback = true;
+                            NoteWindowTrackingUnavailable();
+                        }
+                    }
+                    else
+                    {
+                        browserMisses++;
+                        if (browserMisses >= 3)
+                        {
+                            timer.Stop();
+                            Application.Exit();
+                        }
+                    }
                 }
-                else if (windowSeen)
+                else
                 {
-                    timer.Stop();
-                    Application.Exit();
+                    if (AppWindowExists())
+                    {
+                        windowFallbackSeen = true;
+                        windowFallbackMisses = 0;
+                    }
+                    else if (windowFallbackSeen)
+                    {
+                        windowFallbackMisses++;
+                        if (windowFallbackMisses >= 3)
+                        {
+                            timer.Stop();
+                            Application.Exit();
+                        }
+                    }
                 }
             }
         };
@@ -342,16 +565,30 @@ internal static class Launcher
         if (browser == null)
         {
             Process.Start(Url);
+            browserMode = true;
+            browserWindowSeen = true;
+            windowFallback = true;
+            LogLauncher("[natify] Edge/Chrome not found; opened default browser, using window-title fallback");
             return;
         }
 
         string profileDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Path.GetFileNameWithoutExtension(Application.ExecutablePath), "browser-profile");
         Directory.CreateDirectory(profileDir);
 
+        string themeDir = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "theme");
+
         ProcessStartInfo start = new ProcessStartInfo(browser);
-        start.Arguments = "--app=" + Url + " --window-size=1440,900 --user-data-dir=\"" + profileDir + "\"";
+        string args = "--app=" + Url + " --window-size=1440,900 --user-data-dir=\"" + profileDir + "\"";
+        if (ThemeEnabled && File.Exists(Path.Combine(themeDir, "manifest.json")) && browser.EndsWith("msedge.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            args += " --load-extension=\"" + themeDir + "\"";
+        }
+        start.Arguments = args;
         start.UseShellExecute = false;
-        Process.Start(start);
+        browserProcess = Process.Start(start);
+        browserMode = true;
+        browserWindowSeen = false;
+        browserMisses = 0;
     }
 
     private static void SetupTray()
@@ -365,10 +602,10 @@ internal static class Launcher
         tray.Visible = true;
 
         ContextMenu menu = new ContextMenu();
-        menu.MenuItems.Add("Open " + AppName, delegate(object sender, EventArgs e) { WatchBrowser(); });
+        menu.MenuItems.Add("Open " + AppName, delegate(object sender, EventArgs e) { OpenBrowserWindow(); });
         menu.MenuItems.Add("Exit", delegate(object sender, EventArgs e) { Application.Exit(); });
         tray.ContextMenu = menu;
-        tray.DoubleClick += delegate(object sender, EventArgs e) { WatchBrowser(); };
+        tray.DoubleClick += delegate(object sender, EventArgs e) { OpenBrowserWindow(); };
     }
 
     private static void KillPort(int port)

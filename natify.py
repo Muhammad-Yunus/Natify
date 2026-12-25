@@ -77,6 +77,102 @@ def detect_title(target: Path) -> str | None:
     return None
 
 
+THEME_VAR_RE = re.compile(r"(?:^|[-_])(accent|primary|brand|theme)(?:[-_]|$)")
+PALETTE_PREFERRED_SHADES = ("600", "500")
+
+
+def collect_css_vars(target: Path) -> list[tuple[str, str]]:
+    sources: list[str] = []
+    for index in (target / "dist" / "index.html", target / "index.html"):
+        if index.is_file():
+            html = read_text(index)
+            for m in re.finditer(r"<style[^>]*>(.*?)</style>", html, re.IGNORECASE | re.DOTALL):
+                sources.append(m.group(1))
+    css_files: list[Path] = []
+    src_dir = target / "src"
+    if src_dir.is_dir():
+        css_files.extend(sorted(src_dir.rglob("*.css")))
+    for css_file in css_files:
+        sources.append(read_text(css_file))
+    found: list[tuple[str, str]] = []
+    for css in sources:
+        for m in re.finditer(r"(--[A-Za-z0-9_-]+)\s*:\s*#([0-9a-fA-F]{3,8})\b", css):
+            name = m.group(1).lower()
+            value = parse_hex_color(m.group(2))
+            if value:
+                found.append((name, value))
+    return found
+
+
+def detect_theme_color_with_source(target: Path) -> tuple[str | None, str | None]:
+    candidates = [target / "dist" / "index.html", target / "index.html"]
+    for index in candidates:
+        if not index.is_file():
+            continue
+        html = read_text(index)
+        m = re.search(r"<meta[^>]+name=[\"']theme-color[\"'][^>]*>", html, re.IGNORECASE)
+        if not m:
+            continue
+        c = re.search(r"content=[\"']#?([0-9a-fA-F]{3,8})[\"']", m.group(0), re.IGNORECASE)
+        if c:
+            value = parse_hex_color(c.group(1))
+            if value:
+                return value, f'meta[name="theme-color"] ({index.relative_to(target).as_posix()})'
+    css_vars = collect_css_vars(target)
+    if css_vars:
+        for name, value in css_vars:
+            if THEME_VAR_RE.search(name):
+                return value, f"CSS variable {name}"
+        for shade in PALETTE_PREFERRED_SHADES:
+            suffix = "-" + shade
+            for name, value in css_vars:
+                if name.startswith("--color-") and name.endswith(suffix):
+                    return value, f"CSS variable {name}"
+    return None, None
+
+
+def detect_theme_color(target: Path) -> str | None:
+    return detect_theme_color_with_source(target)[0]
+
+
+def parse_hex_color(raw: str) -> str | None:
+    value = raw.strip().lstrip("#").lower()
+    if len(value) == 3:
+        value = "".join(ch * 2 for ch in value)
+    if len(value) != 6 or any(ch not in "0123456789abcdef" for ch in value):
+        return None
+    return "#" + value
+
+
+def rgb_tuple(hex_color: str) -> list[int]:
+    value = hex_color.lstrip("#")
+    return [int(value[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def write_theme_extension(native_dir: Path, app_name: str, hex_color: str) -> Path:
+    rgb = rgb_tuple(hex_color)
+    luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    text = [255, 255, 255] if luminance < 140 else [17, 17, 17]
+    colors = {
+        "frame": rgb,
+        "frame_inactive": rgb,
+        "tab_text": text,
+        "tab_background_text": text,
+    }
+    theme_dir = native_dir / "theme"
+    theme_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "manifest_version": 3,
+        "name": f"{app_name} Theme",
+        "version": "1.0",
+        "theme": {"colors": colors},
+    }
+    (theme_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return theme_dir
+
+
 def slugify(name: str) -> str:
     parts = re.findall(r"[A-Za-z0-9]+", name)
     if not parts:
@@ -404,6 +500,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--health", help="Health check path")
     ap.add_argument("--server-entry", default=DEFAULT_SERVER_ENTRY, help="Server entry file (default: server.ts)")
     ap.add_argument("--exe", help="Exe base name (without .exe)")
+    ap.add_argument("--accent", help="Window title bar color override (hex, e.g. #1F6FEB); default reads meta[name=theme-color], then CSS accent/primary/brand/theme variables")
     ap.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
     args = ap.parse_args(argv)
 
@@ -421,6 +518,20 @@ def main(argv: list[str]) -> int:
     port = args.port or int(info["port"])
     health = args.health or str(info["health"])
     port_env = re.sub(r"[^A-Z0-9]+", "_", slug.upper()).strip("_") + "_PORT"
+    accent_source: str | None = None
+    if args.accent:
+        accent = parse_hex_color(args.accent)
+        if not accent:
+            eprint(f"Error: invalid --accent color: {args.accent!r} (expected #RRGGBB)")
+            return 2
+        accent_source = "--accent"
+    else:
+        accent, accent_source = detect_theme_color_with_source(target)
+        if not accent:
+            warnings.append(
+                "no theme color detected (no <meta name=\"theme-color\">, inline <style> variable, or src/*.css variable) — "
+                "title bar stays default; pass --accent #RRGGBB to tint it"
+            )
 
     print(f"Target: {target}")
     print(f"App:    {name}")
@@ -428,6 +539,10 @@ def main(argv: list[str]) -> int:
     print(f"Port:   {port} (env {port_env}, fallback PORT)")
     print(f"Health: {health}")
     print(f"Server: {args.server_entry}")
+    if accent:
+        print(f"Accent: {accent} (from {accent_source})")
+    else:
+        print("Accent: (none)")
     if warnings:
         print("\nWarnings:")
         for w in warnings:
@@ -478,11 +593,21 @@ def main(argv: list[str]) -> int:
         "__POWERSHELL_EXE__": str(info.get("powershell", "")).replace("\\", "/"),
         "__CSC_EXE__": str(info.get("csc", "")).replace("\\", "/"),
         "__BROWSER_EXE__": str(info.get("browser", "")).replace("\\", "/"),
+        "__THEME_ENABLED__": "true" if accent else "false",
     }
 
     for tpl_name, out_name in TEMPLATE_FILES.items():
         tpl = (TEMPLATE_DIR / tpl_name).read_text(encoding="utf-8")
         (native_dir / out_name).write_text(render_template(tpl, mapping), encoding="utf-8")
+
+    if accent:
+        theme_dir = write_theme_extension(native_dir, name, accent)
+        print(f"Theme extension: {theme_dir} (frame #{accent.lstrip('#')})")
+    else:
+        stale_theme = native_dir / "theme"
+        if stale_theme.is_dir():
+            shutil.rmtree(stale_theme)
+            print("Theme extension: removed (no color detected)")
 
     icon_src = target / "native" / "icon.svg"
     if not icon_src.is_file():
