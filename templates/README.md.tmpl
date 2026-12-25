@@ -7,7 +7,7 @@ Native Windows launcher for the local __APP_NAME__ web app.
 - Waits for `__HEALTH_PATH__` to respond
 - Opens the app in Edge/Chrome app mode with a per-app browser profile
 - On Edge, tints the window frame to the generated theme color (`native/theme/`, from
-  `meta[name="theme-color"]`, a CSS theme variable in `src/**/*.css`, or `--accent` at generate time;
+  `meta[name="theme-color"]`, a CSS theme variable in `src/**/*.css`, the dominant saturated color in `src`, or `--accent` at generate time;
   Chrome `--app` ignores themes)
 - Sits in the system tray (Open / Exit)
 - Shuts down the server when the app window closes or Exit is chosen

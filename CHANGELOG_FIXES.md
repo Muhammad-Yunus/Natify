@@ -1,6 +1,19 @@
 # CHANGELOG_FIXES
 
 <!-- ENTRI BARU DI BAWAH BARIS INI -->
+### Fix #5 ? Deteksi warna fallback dari warna dominan di src (proyek tanpa meta/CSS var)
+
+| | |
+| --- | --- |
+| Tanggal | 2026-12-25 |
+| File | `natify.py`, `README.md`, `templates/README.md.tmpl` |
+| Masalah | Proyek `MyFPGA-Studio` tetap `Accent: (none)` ? title bar hitam: tidak ada `<meta name="theme-color">` dan `src/index.css` tidak punya CSS variable warna (hanya Tailwind hardcoded, `#00979D` 141?) |
+| Akar | Urutan deteksi berhenti di meta + CSS var; warna proyek bisa hanya hardcoded di source |
+| Fix | `collect_source_colors()` ? hitung `#RRGGBB` di `index.html` + `src/**/*.{ts,tsx,js,jsx,css,html}`, saring warna jenuh (HSV S ? 0.35, V 0.2..0.95), urutkan by frekuensi; `detect_theme_color_with_source()` memakai warna teratas sebagai fallback terakhir dengan sumber `dominant color in src (Nx #rrggbb)`. Warning saat tetap tidak ketemu diperbarui |
+| Verifikasi | `detect_theme_color_with_source`: `MyFPGA-Studio` ? `('#00979d', 'dominant color in src (141x #00979d)')`; `DuoS_Vision_Studio` ? `('#107c41', 'CSS variable --color-milkv-600')` (tidak berubah); `natify-e2e` ? `('#2e7d32', 'meta[name="theme-color"] (dist/index.html)')`; `natify-nocolor` ? `(None, None)`. Regenerate `MyFPGA-Studio`: `Accent: #00979d (from dominant color in src (141x #00979d))`, `Theme extension: ...\native\theme (frame #00979d)`, `ThemeEnabled = true`. Build: `node native/build.mjs` exit 0 (`MyFPGAStudio.exe built`). Jalankan EXE: Edge `--app=http://localhost:3000 ... --load-extension="...\native\theme"`; `PrintWindow` 1440x882 x100 y2..y36 `#00979D`, x300 y12/y24 `#FFFFFF`; `WM_CLOSE` ? launcher exit 5,34 s, port mati |
+| Pelajaran | Warna tema tidak selalu ada di meta/CSS var ? warna dominan jenuh di source adalah fallback yang berguna. Jangan menimpa entri CHANGELOG lama; koreksi = entri baru |
+| Log Keyword | dominant color, collect_source_colors, MyFPGA-Studio, #00979D, fallback warna, HSV saturation |
+| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
 ### Fix #4 ? Review putaran 1/2: deteksi warna CSS var, log lookup WMI, fallback tanpa browser, warning CS0429
 
 | | |

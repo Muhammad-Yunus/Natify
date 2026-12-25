@@ -104,6 +104,29 @@ def collect_css_vars(target: Path) -> list[tuple[str, str]]:
     return found
 
 
+SOURCE_COLOR_EXTS = {".ts", ".tsx", ".js", ".jsx", ".css", ".html"}
+
+
+def collect_source_colors(target: Path) -> list[tuple[str, int]]:
+    counts: dict[str, int] = {}
+    files: list[Path] = [target / "index.html"]
+    src_dir = target / "src"
+    if src_dir.is_dir():
+        files.extend(sorted(p for p in src_dir.rglob("*") if p.is_file() and p.suffix.lower() in SOURCE_COLOR_EXTS))
+    for path in files:
+        if not path.is_file():
+            continue
+        text = read_text(path)
+        for m in re.finditer(r"#([0-9a-fA-F]{6})\b", text):
+            r, g, b = (int(m.group(1)[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            hi, lo = max(r, g, b), min(r, g, b)
+            sat = 0.0 if hi == 0 else (hi - lo) / hi
+            if sat >= 0.35 and 0.2 <= hi <= 0.95:
+                key = "#" + m.group(1).lower()
+                counts[key] = counts.get(key, 0) + 1
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
 def detect_theme_color_with_source(target: Path) -> tuple[str | None, str | None]:
     candidates = [target / "dist" / "index.html", target / "index.html"]
     for index in candidates:
@@ -128,6 +151,10 @@ def detect_theme_color_with_source(target: Path) -> tuple[str | None, str | None
             for name, value in css_vars:
                 if name.startswith("--color-") and name.endswith(suffix):
                     return value, f"CSS variable {name}"
+    source_colors = collect_source_colors(target)
+    if source_colors:
+        color, count = source_colors[0]
+        return color, f"dominant color in src ({count}x {color})"
     return None, None
 
 
@@ -529,7 +556,7 @@ def main(argv: list[str]) -> int:
         accent, accent_source = detect_theme_color_with_source(target)
         if not accent:
             warnings.append(
-                "no theme color detected (no <meta name=\"theme-color\">, inline <style> variable, or src/*.css variable) — "
+                "no theme color detected (no <meta name=\"theme-color\">, CSS theme variable, or saturated color in src) — "
                 "title bar stays default; pass --accent #RRGGBB to tint it"
             )
 
