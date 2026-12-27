@@ -527,7 +527,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--health", help="Health check path")
     ap.add_argument("--server-entry", default=DEFAULT_SERVER_ENTRY, help="Server entry file (default: server.ts)")
     ap.add_argument("--exe", help="Exe base name (without .exe)")
-    ap.add_argument("--accent", help="Window title bar color override (hex, e.g. #1F6FEB); default reads meta[name=theme-color], then CSS accent/primary/brand/theme variables")
+    ap.add_argument("--accent", help="Window title bar color override (hex, e.g. #1F6FEB); default reads meta[name=theme-color], then CSS accent/primary/brand/theme variables, then the dominant saturated color in src")
     ap.add_argument("--yes", action="store_true", help="Skip confirmation prompt")
     args = ap.parse_args(argv)
 
@@ -594,7 +594,7 @@ def main(argv: list[str]) -> int:
 
     print("\nPlan:")
     print(f" - create/update native/ wrapper files in {native_dir}")
-    print(" - use per-app browser profile + unique mutex/event ID (avoids instance collision)")
+    print(" - use per-app browser profile with a unique folder name (separate taskbar icon per app) + unique mutex/event ID (avoids instance collision)")
     print(" - add .gitignore entries for native outputs")
     print(" - add package.json scripts.build:native if missing")
     print(" - ensure package.json build script + esbuild dependency if missing")
@@ -659,7 +659,7 @@ def main(argv: list[str]) -> int:
     print("  npm install")
     print("  npm run build")
     print("  node native/build.mjs")
-    print("Note: browser app windows may still be grouped by Windows taskbar; tray instances are separated.")
+    print("Note: each app uses a uniquely named browser profile so Edge/Chrome gives it a separate taskbar button and icon.")
     return 0
 
 

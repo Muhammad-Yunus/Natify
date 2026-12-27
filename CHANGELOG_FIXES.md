@@ -1,6 +1,19 @@
 # CHANGELOG_FIXES
 
 <!-- ENTRI BARU DI BAWAH BARIS INI -->
+### Fix #6 - Browser profile folder unik per app: ikon taskbar tidak lagi menumpuk
+
+| | |
+| --- | --- |
+| Tanggal | 2026-12-27 |
+| File | `templates/Launcher.cs.tmpl`, `natify.py`, `README.md`, `templates/README.md.tmpl` |
+| Masalah | Dua app hasil natify yang dibuka bersamaan (port beda) menumpuk jadi satu ikon/tombol taskbar Edge, seperti satu profil dengan banyak window |
+| Akar | Edge/Chromium membentuk AppUserModelId taskbar dari **basename** folder `--user-data-dir`, bukan path lengkap. Semua app memakai basename `browser-profile` -> semua dapat AUMID sama `MSEdge.localhost_/.browserprole.Default` |
+| Fix | `Launcher.cs.tmpl` `OpenBrowser`: `appFolder = Path.GetFileNameWithoutExtension(Application.ExecutablePath)`; `profileDir = %LOCALAPPDATA%\<appFolder>\<appFolder>-profile` (basename unik per app). `natify.py`: pesan plan/note memakai profile unik + help `--accent` menyebut fallback warna dominan jenuh di src. `README.md`: dokumentasi lokasi profile runtime diperbarui (`%LOCALAPPDATA%\<Exe>\<Exe>-profile\`), entri `<Slug>-profile/` di tree native dihapus; `templates/README.md.tmpl`: kalimat profile unik |
+| Verifikasi | Uji Edge 159 dgn 2 `--user-data-dir` beda path tapi basename sama (`browser-profile`): 2 window AUMID sama `MSEdge.localhost_/.browserprole.Default`. Basename beda (`AppA-profile`, `AppB-profile`): AUMID beda `MSEdge.localhost_/.AppAprofile.Default` vs `MSEdge.localhost_/.AppBprofile.Default`. Regenerate `C:\D\DOCUMENT_BCK\GitHub\ModbusStudio` (`--port 3001 --accent #d8e8ff`): `native/Launcher.cs` mengandung `appFolder` / `appFolder + "-profile"`; `node native/build.mjs` -> `ModbusStudio.exe built`. Jalankan: cmd Edge `--user-data-dir="C:\Users\Asus\AppData\Local\ModbusStudio\ModbusStudio-profile"`; AUMID window `MSEdge.localhost_/.ModbusStudle.Default` (beda dari ZYNQ port 3000 `MSEdge.localhost_/.browserprole.Default`); taskbar menampilkan 2 tombol `Microsoft Edge - 1 running window` terpisah; port 3001 dan 3000 tetap listening |
+| Pelajaran | Identitas taskbar Chromium `--app` diambil dari nama folder profile (basename `--user-data-dir`), jadi tiap app wajib punya nama folder profile unik. Profile lama `browser-profile` tidak dimigrasi (state browser user reset sekali, data app tidak); folder lama dibiarkan dan tidak dipakai lagi |
+| Log Keyword | taskbar, AppUserModelId, AUMID, --user-data-dir, browser profile, browser-profile, ModbusStudio, Edge --app |
+| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
 ### Fix #5 ? Deteksi warna fallback dari warna dominan di src (proyek tanpa meta/CSS var)
 
 | | |

@@ -1,9 +1,15 @@
 # Rencana supervisor (review otomatis adaCODE)
-Status: BERJALAN · Sumber: review APPROVED (opencode) · Diperbarui: 2026-12-25 19:17
+Status: BERJALAN · Sumber: review APPROVED (opencode) · Diperbarui: 2026-12-27 12:20
 <!-- adacode:rencana-supervisor — ditulis ulang tiap review; catatan Anda sendiri taruh di handoff lain -->
 
 ## Tugas terakhir
-udah jadinya gmna?
+Ikon taskbar app natify menumpuk satu icon — sudah diperbaiki (Fix #6, profile basename unik per app, terverifikasi di ModbusStudio).
+
+## Status Fix #6 (2026-12-27)
+- [x] `templates/Launcher.cs.tmpl`: `profileDir = %LOCALAPPDATA%\<Exe>\<Exe>-profile` (basename unik; AUMID taskbar ikut berubah).
+- [x] `natify.py`: plan/note + help `--accent` diperbarui; `README.md` tree + fitur profile diperbarui; `templates/README.md.tmpl` diperbarui.
+- [x] Verifikasi: uji Edge basename sama -> AUMID sama; basename beda -> AUMID beda; ModbusStudio regenerate+build -> `ModbusStudle.Default` vs ZYNQ `browserprole.Default`, 2 tombol taskbar terpisah.
+- [x] Entri Fix #6 ditulis di CHANGELOG_FIXES.md (Deploy: BELUM).
 
 ## Ringkasan review
 Fix #5 (dominant saturated color in src as last-resort theme-color fallback) is implemented correctly and the project notes are broadly accurate. `collect_source_colors()` (natify.py:107-127) scans `index.html` + `src/**/*.{ts,tsx,js,jsx,css,html}`, keeps only saturated mid-value `#RRGGBB` (sat >= 0.35, 0.2 <= V <= 0.95), counts occurrences and sorts deterministically by frequency then color, so whites/blacks/greys and pure black/white are excluded. `detect_theme_color_with_source()` (natify.py:130-158) keeps the existing order (meta → CSS theme variable → `--color-*` 600/500 → new source fall

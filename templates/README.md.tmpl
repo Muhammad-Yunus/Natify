@@ -5,7 +5,7 @@ Native Windows launcher for the local __APP_NAME__ web app.
 ## What it does
 - Starts the bundled local server (`server.cjs`) on `http://localhost:__DEFAULT_PORT__` (default)
 - Waits for `__HEALTH_PATH__` to respond
-- Opens the app in Edge/Chrome app mode with a per-app browser profile
+- Opens the app in Edge/Chrome app mode with a per-app browser profile (unique folder name so each app gets its own taskbar button and icon)
 - On Edge, tints the window frame to the generated theme color (`native/theme/`, from
   `meta[name="theme-color"]`, a CSS theme variable in `src/**/*.css`, the dominant saturated color in `src`, or `--accent` at generate time;
   Chrome `--app` ignores themes)

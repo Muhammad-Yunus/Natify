@@ -37,7 +37,7 @@ Node/Vite app into something that feels like a native desktop program:
 | Icon pipeline | `render-icon.html` → headless browser screenshot → PNG → multi-size `.ico` |
 | Single-instance | Named mutex per app prevents accidental duplicate launches |
 | Matched window color | Edge `--app` frame tinted from `meta[name="theme-color"]`, CSS theme variable in `src/**/*.css`, dominant saturated color in `src` (fallback), or `--accent` via a generated theme extension (`native/theme/manifest.json`, loaded with `--load-extension`) |
-| Isolated profile | Per-app Edge/Chrome user-data dir, separate from the user's browser |
+| Isolated profile | Per-app Edge/Chrome user-data dir with a unique folder name (separate from the user's browser; gives each app its own taskbar button and icon) |
 | Health-gated launch | Server starts, health endpoint is polled, then the window opens |
 | Tray controls | Open / Exit menu, auto-shutdown when the app window closes |
 | Idempotent | Re-running rewrites managed files, preserves existing `.gitignore` and `build:native` |
@@ -175,11 +175,13 @@ Natify/
 │   ├── icon.png               # build output (gitignored)
 │   ├── <Slug>.ico             # build output (gitignored)
 │   ├── <Exe>.exe              # build output (gitignored)
-│   ├── theme/manifest.json    # generated Edge theme extension (only when a color is detected)
-│   └── <Slug>-profile/        # runtime browser profile (gitignored)
+│   └── theme/manifest.json    # generated Edge theme extension (only when a color is detected)
 ├── dist/                      # app frontend build
 └── .gitignore                 # generated outputs appended
 ```
+
+The runtime browser profile lives outside the repo at `%LOCALAPPDATA%\<Exe>\<Exe>-profile\`
+(the folder name is unique per app so Edge/Chrome gives each app its own taskbar icon).
 
 ## System Architecture
 

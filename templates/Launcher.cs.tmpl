@@ -572,7 +572,8 @@ internal static class Launcher
             return;
         }
 
-        string profileDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Path.GetFileNameWithoutExtension(Application.ExecutablePath), "browser-profile");
+        string appFolder = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
+        string profileDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appFolder, appFolder + "-profile");
         Directory.CreateDirectory(profileDir);
 
         string themeDir = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "theme");
