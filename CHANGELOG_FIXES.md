@@ -13,7 +13,7 @@
 | Verifikasi | Regenerate `ESP32_CODE_SYMPHONY` + `npm run build` + `node native/build.mjs` (EXE built). Jalankan EXE: launcher pid hidup, port 3005 listening (pid node), `/api/health` 200, `/api/chips` 200 (len 46816, dulu ENOENT/500), `/` 200 (SPA index, dulu dist meleset), tanpa artifact `native\server`; profile baru `ESP32CodeSymphonyStudio-profile` (Fix #6) terlihat di cmdline Edge; `--shutdown` → launcher mati + port 3005 mati (0 Edge tersisa di 3005). Sebelum fix: repro `node native/server.cjs` cwd=native → exit 1 `ENOENT native\esp32.json` |
 | Pelajaran | Jangan anchor deteksi root pada file/arah yang dibuat sendiri oleh pipeline build (junction `native/dist` membuat test `dist/index.html` lulus dua kali); gunakan marker yang eksklusif root (`package.json`). Data di samping modul (`__dirname`/`import.meta.url`) tak bisa diandalkan di bundle esbuild flat CJS — app natify wajib anchor path runtime ke `process.cwd()` yang ditetapkan launcher |
 | Log Keyword | FindRoot, package.json anchor, native/dist junction, ENOENT esp32.json, chipProfiles, import.meta.url, __dirname, server.cjs cwd, ESP32CodeSymphonyStudio |
-| Deploy | BELUM (template Natify belum di-commit; perbaikan app ESP32 belum di-commit di repo tersebut) |
+| Deploy | ✅ LIVE 2026-12-29 — Natify commit `467e116` push ke origin/main; ESP32_CODE_SYMPHONY commit `57785ee` (rebase di atas `ea2a1bc`) push ke origin/main |
 ### Fix #6 - Browser profile folder unik per app: ikon taskbar tidak lagi menumpuk
 
 | | |
@@ -26,7 +26,7 @@
 | Verifikasi | Uji Edge 159 dgn 2 `--user-data-dir` beda path tapi basename sama (`browser-profile`): 2 window AUMID sama `MSEdge.localhost_/.browserprole.Default`. Basename beda (`AppA-profile`, `AppB-profile`): AUMID beda `MSEdge.localhost_/.AppAprofile.Default` vs `MSEdge.localhost_/.AppBprofile.Default`. Regenerate `C:\D\DOCUMENT_BCK\GitHub\ModbusStudio` (`--port 3001 --accent #d8e8ff`): `native/Launcher.cs` mengandung `appFolder` / `appFolder + "-profile"`; `node native/build.mjs` -> `ModbusStudio.exe built`. Jalankan: cmd Edge `--user-data-dir="C:\Users\Asus\AppData\Local\ModbusStudio\ModbusStudio-profile"`; AUMID window `MSEdge.localhost_/.ModbusStudle.Default` (beda dari ZYNQ port 3000 `MSEdge.localhost_/.browserprole.Default`); taskbar menampilkan 2 tombol `Microsoft Edge - 1 running window` terpisah; port 3001 dan 3000 tetap listening |
 | Pelajaran | Identitas taskbar Chromium `--app` diambil dari nama folder profile (basename `--user-data-dir`), jadi tiap app wajib punya nama folder profile unik. Profile lama `browser-profile` tidak dimigrasi (state browser user reset sekali, data app tidak); folder lama dibiarkan dan tidak dipakai lagi |
 | Log Keyword | taskbar, AppUserModelId, AUMID, --user-data-dir, browser profile, browser-profile, ModbusStudio, Edge --app |
-| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
+| Deploy | ✅ LIVE — commit `72f79d7` di origin/main |
 ### Fix #5 ? Deteksi warna fallback dari warna dominan di src (proyek tanpa meta/CSS var)
 
 | | |
@@ -39,7 +39,7 @@
 | Verifikasi | `detect_theme_color_with_source`: `MyFPGA-Studio` ? `('#00979d', 'dominant color in src (141x #00979d)')`; `DuoS_Vision_Studio` ? `('#107c41', 'CSS variable --color-milkv-600')` (tidak berubah); `natify-e2e` ? `('#2e7d32', 'meta[name="theme-color"] (dist/index.html)')`; `natify-nocolor` ? `(None, None)`. Regenerate `MyFPGA-Studio`: `Accent: #00979d (from dominant color in src (141x #00979d))`, `Theme extension: ...\native\theme (frame #00979d)`, `ThemeEnabled = true`. Build: `node native/build.mjs` exit 0 (`MyFPGAStudio.exe built`). Jalankan EXE: Edge `--app=http://localhost:3000 ... --load-extension="...\native\theme"`; `PrintWindow` 1440x882 x100 y2..y36 `#00979D`, x300 y12/y24 `#FFFFFF`; `WM_CLOSE` ? launcher exit 5,34 s, port mati |
 | Pelajaran | Warna tema tidak selalu ada di meta/CSS var ? warna dominan jenuh di source adalah fallback yang berguna. Jangan menimpa entri CHANGELOG lama; koreksi = entri baru |
 | Log Keyword | dominant color, collect_source_colors, MyFPGA-Studio, #00979D, fallback warna, HSV saturation |
-| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
+| Deploy | ✅ LIVE — commit `fc5204d` di origin/main |
 ### Fix #4 ? Review putaran 1/2: deteksi warna CSS var, log lookup WMI, fallback tanpa browser, warning CS0429
 
 | | |
@@ -52,7 +52,7 @@
 | Verifikasi | F1: skrip pembanding ? `Fix #1/#2 identical to backup: True`, `Review text in Fix #3: False`. F2: `detect_theme_color_with_source(DuoS_Vision_Studio)` ? `('#107c41', 'CSS variable --color-milkv-600')`; `detect_theme_color_with_source(natify-e2e)` ? `('#2e7d32', 'meta[name="theme-color"] (dist/index.html)')`; `natify-nocolor` (tanpa warna) ? `Accent: (none)` + warning `no theme color detected ...`; regenerate E2E ? `Accent: #2e7d32 (from meta[name="theme-color"] (dist/index.html))`; `python -m py_compile natify.py install.py` exit 0. F3: `LauncherSim.cs` + `NATIFY_SIM_WMI_FAIL=1` (lookup dipaksa gagal tiap tick) ? `launcher.log` 11 baris, baris pertama `2026-12-25 18:48:24 [natify] browser process lookup failed: simulated WMI failure`, launcher `alive=True`, lalu `closewin --pid` ? exit 4,57 s, port mati, 0 Edge leftover. F4: `NATIFY_SIM_NO_BROWSER=1` ? log `Edge/Chrome not found; opened default browser, using window-title fallback`, edge dibuka manual pid 10460, `closewin --pid` ? launcher exit 4,77 s, port mati. Build E2E setelah perubahan: exit 0, `E2EAppStudio.exe built`, tanpa warning CS; csc langsung atas `natify-nocolor/native/Launcher.cs` (`ThemeEnabled = false`): exit 0, 0 warning. Jalur normal E2E: launcher `alive=True`, edgePid 10452, `PrintWindow` x100 y2..y36 `#2E7D32`, `WM_CLOSE` ? exit 3,66 s, port mati |
 | Pelajaran | Jangan menimpa isi entri CHANGELOG lama ? koreksi selalu entri baru; warna tema bisa ada di CSS var proyek (bukan hanya meta); kegagalan lookup harus terlihat (file log/balloon), bukan di buffer yang cuma tampil saat start gagal; cabang fallback juga wajib mengaktifkan watcher; `const bool` yang di-replace ke `false` memicu CS0429 ? pakai `static readonly` |
 | Log Keyword | Fix #4 review, CSS variable, --color-milkv-600, detect_theme_color_with_source, launcher.log, LogLauncher, no-browser fallback, CS0429, ThemeEnabled static readonly |
-| Deploy | BELUM (di-commit/di-push atas permintaan user) |
+| Deploy | ✅ LIVE — commit `6b55c14` di origin/main |
 ### Fix #3 — Batalkan WebView2: kembali ke Edge/Chrome `--app` + theme extension untuk warna title bar
 
 | | |
@@ -65,7 +65,7 @@
 | Verifikasi | `python -m py_compile natify.py` exit 0. Generate E2E (`natify-e2e`, port 4988): `Accent: #2e7d32`, `Theme extension: ...\native\theme (frame #2e7d32)`, build exit 0 (`E2EAppStudio.exe built`). Jalankan EXE: proses Edge `--app=http://localhost:4988 ... --load-extension="...\native\theme"`; tangkapan `PrintWindow` 1440x882: x100/x300/x520 y2..y36 = `#2E7D32` (sama dengan header), y24 teks putih `#FFFFFF`; port 4988 listening. Tutup jendela (`WM_CLOSE`): launcher exit dalam 3 detik, port 4988 mati. Ganti judul halaman `E2E App` → `Home` via JS: launcher tetap hidup, port tetap listening, lalu `WM_CLOSE` mematikan launcher+server. `--accent #1F6FEB` → `native/theme/manifest.json` frame `[31,111,235]`; `--accent zzz` → exit 2; tanpa `meta[name=theme-color]` → `Accent: (none)`, `Theme extension: removed (no color detected)`, `native/theme` tidak ada. Uji Chrome 159 (screenshot `chrome-theme.png`): frame `#2B2B2B` (tidak bisa diwarnai). Uji ekstensi tema+content_script gabungan / dua `--load-extension`: tema tidak aktif (frame `#000000`) — warna hanya statis dari manifest saat start |
 | Pelajaran | Edge `--app` bisa diwarnai lewat theme extension statis (`--load-extension`), Chrome tidak. Theme extension dan content script tidak bisa digabung dalam satu manifest; dua `--load-extension` membuat tema diabaikan. Warna harus ditetapkan saat generate (dari `meta[name=theme-color]`/`--accent`). Tracking proses browser by `--app=<url>` lebih andal daripada judul window (judul berubah mengikuti halaman) |
 | Log Keyword | WebView2 revert, Edge --app, theme extension, load-extension, theme.colors.frame, meta theme-color, --accent, Chrome tidak mendukung, Win32_Process |
-| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
+| Deploy | ✅ LIVE — commit `6b55c14` di origin/main |
 ### Fix #2 — Koreksi review Fix #1: BOM VERSION, fallback saat init WebView2 gagal, syarat Windows 11 untuk caption
 
 | | |
@@ -78,7 +78,7 @@
 | Verifikasi | F1: byte setelah rewrite `first3=4D 69 63` (M i c), `size=110` (sebelumnya `EF BB BF`, 113 B). F2: build E2E exit 0 (`E2EAppStudio.exe built`); jalur `EBWebView` diblokir dengan file sehingga inisialisasi WebView2 gagal → `launcherAlive=True`, proses Edge `--app=http://localhost:4988` hidup (pid 6504) dengan jendela `title='E2E App'` hwnd 9504510, port 4988 listening=True. F3: pada mesin ini Windows 11 build 10.0.26300, caption tetap terwarnai — `PrintWindow` x100/x300/x520 y2..y50 = `#2E7D32`; jalur HRESULT `!= 0` (Windows 10) tidak dapat direproduksi di mesin Windows 11 ini, hanya diverifikasi secara kode |
 | Pelajaran | Jangan pakai `Set-Content -Encoding UTF8` di PowerShell 5.1 untuk berkas metadata (menambah BOM); jalur gagal inisialisasi WebView2 harus memicu fallback yang sama dengan runtime tidak tersedia; DWM attr 35/36 butuh Windows 11 build 22000+ sehingga HRESULT-nya wajib diperiksa dan syarat OS didokumentasikan |
 | Log Keyword | BOM, VERSION, EnsureCoreWebView2Async, fallback, Windows 11 build 22000, DWMWA_CAPTION_COLOR, HRESULT, caption |
-| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
+| Deploy | ✅ LIVE — commit `4437cb0` (initial commit) di origin/main |
 ### Fix #1 — Judul jendela selalu hitam: WebView2 shell + pewarnaan caption DWM
 
 | | |
@@ -91,4 +91,4 @@
 | Verifikasi | Build E2E (`natify-e2e`, port 4988): `webview2 runtime files copied (x64)`, `E2EAppStudio.exe built` (55.808 B), `natify.py` menyalin 8 file webview2. Tangkapan `PrintWindow`: header `#AA5500` → caption `#AA5500`; `meta theme-color #1F6FEB` → caption `#1F6FEB`; `--accent #123456` → caption `#123456`; `--accent #336699` menang atas header `#2E7D32` → caption `#336699`. Fallback (WebView2Loader.dll di-rename + PATH minimal): Edge `--app=http://localhost:4988` berjalan, `browser-profile` dibuat, caption default `#2D2D2D`. `natify.py --accent zzz` exit 2. `python install.py --check` mencetak `WebView2 Evergreen Runtime: 159.0.4402.78`. |
 | Pelajaran | Jangan mengandalkan DWM caption color pada jendela Chromium `--app`; untuk itu perlu shell yang memiliki HWND (WebView2). Uji fallback dengan menyembunyikan `WebView2Loader.dll` + PATH minimal — tanpa itu loader KiCad (`C:\Program Files\KiCad\9.0\bin\WebView2Loader.dll`) ikut ter-load lewat PATH sistem dan menyamarkan kegagalan |
 | Log Keyword | title bar, caption color, DWMWA_CAPTION_COLOR, DwmSetWindowAttribute 35, WebView2, --app, theme-color, --accent, fallback |
-| Deploy | BELUM (belum di-commit/di-push; menunggu keputusan user) |
+| Deploy | ✅ LIVE — commit `4437cb0` (initial commit) di origin/main |
