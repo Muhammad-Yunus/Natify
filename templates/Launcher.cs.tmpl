@@ -49,14 +49,15 @@ internal static class Launcher
 
     private static string FindRoot(string exeDir)
     {
+        // Anchor the app root on package.json, not on dist/index.html.
+        // build.mjs turns native/dist into a junction to ../dist, so a bare
+        // "dist/index.html" test would match *inside* native/ and make the
+        // server's cwd resolve to native/ instead of the repo root. natify
+        // projects always have a package.json at the real root.
         string current = exeDir;
         for (int i = 0; i < 4 && !string.IsNullOrEmpty(current); i++)
         {
-            if (File.Exists(Path.Combine(current, "dist", "index.html")))
-            {
-                return current;
-            }
-            if (File.Exists(Path.Combine(current, "native", "dist", "index.html")))
+            if (File.Exists(Path.Combine(current, "package.json")))
             {
                 return current;
             }

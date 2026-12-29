@@ -1,6 +1,19 @@
 # CHANGELOG_FIXES
 
 <!-- ENTRI BARU DI BAWAH BARIS INI -->
+### Fix #7 - FindRoot launcher meleset ke native/ karena junction dist: server EXE crash saat start
+
+| | |
+| --- | --- |
+| Tanggal | 2026-12-29 |
+| File | `templates/Launcher.cs.tmpl` (dan contoh perbaikan di app `ESP32_CODE_SYMPHONY\server\chipProfiles\index.ts`) |
+| Masalah | `ESP32CodeSymphonyStudio.exe` tidak mau start: launcher hidup tapi port 3005 tak listening, server bundle mati dengan `ENOENT: ...native\esp32.json` (repro: `node native/server.cjs` dgn cwd=native → exit 1; launcher.log kosong, kegagalan server tidak di-log) |
+| Akar | (A) `FindRoot` me-test `File.Exists(current\dist\index.html)` — karena `build.mjs` membuat junction `native/dist -> ../dist`, test itu LULUS di dalam `native/` sendiri, jadi `FindRoot` mengembalikan `native` bukan root repo → `WorkingDirectory` server jadi `native` → semua path `process.cwd()`-relative (DB `server\db`, static `dist`) meleset; DB baru kosong di `native\server\db` memicu seed → (B) reader chip-profile app memakai `__dirname` dari `import.meta.url` — di bundle esbuild flat (`native/server.cjs`) `__dirname` jadi `native/`, jadi cari `native\esp32.json` yang tidak ada → crash `Failed to start server`. Bahkan dgn cwd benar, `/api/chips` tetap 500 (uji: cwd=root → `/api/health` 200, `/api/chips` 500) |
+| Fix | `Launcher.cs.tmpl` `FindRoot`: anchor root pada `File.Exists(current\package.json)` (selalu ada di root proyek natify), hapus test `dist/index.html` yang tertipu junction (gaya C# 5: tanpa `?.`/interpolasi). Di sisi app ESP32: `server/chipProfiles/index.ts` ganti `__dirname` dari `import.meta.url` menjadi `path.resolve(process.cwd(),'server','chipProfiles')` — selaras dgn `server/db/index.ts` yang sudah anchor ke cwd; dgn Fix A, runtime EXE menjamin cwd=root |
+| Verifikasi | Regenerate `ESP32_CODE_SYMPHONY` + `npm run build` + `node native/build.mjs` (EXE built). Jalankan EXE: launcher pid hidup, port 3005 listening (pid node), `/api/health` 200, `/api/chips` 200 (len 46816, dulu ENOENT/500), `/` 200 (SPA index, dulu dist meleset), tanpa artifact `native\server`; profile baru `ESP32CodeSymphonyStudio-profile` (Fix #6) terlihat di cmdline Edge; `--shutdown` → launcher mati + port 3005 mati (0 Edge tersisa di 3005). Sebelum fix: repro `node native/server.cjs` cwd=native → exit 1 `ENOENT native\esp32.json` |
+| Pelajaran | Jangan anchor deteksi root pada file/arah yang dibuat sendiri oleh pipeline build (junction `native/dist` membuat test `dist/index.html` lulus dua kali); gunakan marker yang eksklusif root (`package.json`). Data di samping modul (`__dirname`/`import.meta.url`) tak bisa diandalkan di bundle esbuild flat CJS — app natify wajib anchor path runtime ke `process.cwd()` yang ditetapkan launcher |
+| Log Keyword | FindRoot, package.json anchor, native/dist junction, ENOENT esp32.json, chipProfiles, import.meta.url, __dirname, server.cjs cwd, ESP32CodeSymphonyStudio |
+| Deploy | BELUM (template Natify belum di-commit; perbaikan app ESP32 belum di-commit di repo tersebut) |
 ### Fix #6 - Browser profile folder unik per app: ikon taskbar tidak lagi menumpuk
 
 | | |
